@@ -1,0 +1,27 @@
+menu "Edge AI node"
+
+    config NODE_STREAM_RAW
+        bool "Stream raw samples over the console (D,seq,x,y,z lines)"
+        default y
+        help
+            Week-1 debug mode. Every sample is printed as a text line so the
+            host script ml/collect/serial_capture.py can record it.
+            Needs the console at 921600 baud.
+
+    config NODE_SPI_CLOCK_HZ
+        int "ADXL345 SPI clock (Hz)"
+        default 5000000
+        range 1000000 5000000
+        help
+            ADXL345 supports up to 5 MHz. Drop to 2000000 if DEVID reads
+            back wrong with long Dupont wires.
+
+    config NODE_FIFO_WATERMARK
+        int "ADXL345 FIFO watermark (samples)"
+        default 16
+        range 4 30
+        help
+            INT1 fires when the FIFO holds this many samples.
+            16 samples at 1600 Hz = one interrupt every 10 ms.
+
+endmenu

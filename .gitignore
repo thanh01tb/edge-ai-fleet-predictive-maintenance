@@ -1,0 +1,23 @@
+# ESP-IDF
+firmware/build/
+firmware/sdkconfig
+firmware/sdkconfig.old
+firmware/managed_components/
+firmware/dependencies.lock
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Data stays out of git (goes to S3 from phase 2)
+data/
+
+# Host test binaries
+tests/host/test_sample_ring
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
