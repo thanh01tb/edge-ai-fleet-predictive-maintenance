@@ -18,7 +18,7 @@ jobs:
 
   firmware-build:
     runs-on: ubuntu-latest
-    container: espressif/idf:v5.4.1
+    container: espressif/idf:v5.5.6
     steps:
       - uses: actions/checkout@v4
       - name: Build
