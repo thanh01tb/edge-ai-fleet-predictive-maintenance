@@ -23,10 +23,12 @@
 #include "esp_psram.h"
 #include "esp_timer.h"
 #include "sdkconfig.h"
-
+#include "esp_dsp.h"
 #include "adxl345.h"
 #include "sample_ring.h"
-
+#include "spectrum.h"
+#include "esp_timer.h"
+#include "golden_spectrum.h"
 static const char *TAG = "node";
 
 /* ---- Pin map (docs, section 5). Never use GPIO 26-37 on N16R8. ---- */
@@ -184,6 +186,38 @@ static void log_platform_info(void)
 
 void app_main(void)
 {
+    ESP_ERROR_CHECK(spectrum_init());
+    static float test_x[SPEC_N];
+    static float test_amp[SPEC_BINS];
+    for (int i = 0; i < SPEC_N; i++)
+    {
+        test_x[i] = 1.0f + 0.1f * sinf(2.0f * (float)M_PI * 33 * i / SPEC_N) ;
+    }
+    int64_t t0 = esp_timer_get_time();
+    spectrum_frame(test_x, test_amp);
+    int64_t t1 = esp_timer_get_time();
+    ESP_LOGI(TAG, "A2 amp[0]=%.5f amp[32]=%.5f amp[33]=%.5f amp[34]=%.5f amp[100]=%.5f  (%lld us)",
+             test_amp[0], test_amp[32], test_amp[33], test_amp[34], test_amp[100], t1 - t0);
+    
+    spectrum_frame(golden_x, test_amp);
+    float peak = 0.0f;
+    float max_err = 0.0f;
+    int worst = 0;
+    for (int i = 0; i < SPEC_BINS; i++)
+    {
+        if (golden_amp[i] > peak){
+            peak = golden_amp[i];
+        }
+        float err = fabsf(test_amp[i] - golden_amp[i]);
+        if (isnan(err)||err > max_err){
+            max_err = err;
+            worst = i;
+        }
+    }
+    float rel = max_err / peak;
+    ESP_LOGI(TAG, "A3 golden: max_err=%.3e (bin %d) peak=%.5f rel=%.3e -> %s",
+             max_err, worst, peak, rel, rel < 1e-3f ? "PASS" : "FAIL");
+    ESP_LOGI(TAG, "A3 bin33: chip=%.9e  python=%.9e", test_amp[33], golden_amp[33]);
     log_platform_info();
 
     sample_t *storage = heap_caps_malloc(RING_CAPACITY * sizeof(sample_t), MALLOC_CAP_SPIRAM);
