@@ -1,6 +1,10 @@
 #pragma once
 /*
- * Minimal ADXL345 driver over 4-wire SPI with FIFO stream mode.
+ * Minimal ADXL345 driver over SPI with FIFO stream mode.
+ *
+ * SPI wiring is chosen in menuconfig (Edge AI node -> ADXL345 SPI wiring):
+ *   - 4-wire (default): SDA = MOSI, SDO = MISO
+ *   - 3-wire          : SDA bidirectional, SDO unused (pin_miso is ignored)
  *
  * Fixed configuration for this project:
  *   - Output data rate 1600 Hz
@@ -29,7 +33,7 @@ typedef struct {
 typedef struct {
     spi_host_device_t host;
     int pin_mosi;
-    int pin_miso;
+    int pin_miso;         /* ignored in 3-wire mode */
     int pin_sclk;
     int pin_cs;
     int clock_hz;         /* ADXL345 max is 5 MHz; >= 2 MHz recommended at 1600 Hz ODR */

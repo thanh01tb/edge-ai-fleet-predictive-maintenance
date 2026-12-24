@@ -8,6 +8,21 @@ menu "Edge AI node"
             host script ml/collect/serial_capture.py can record it.
             Needs the console at 921600 baud.
 
+    choice NODE_ADXL345_SPI_MODE
+        prompt "ADXL345 SPI wiring"
+        default NODE_ADXL345_SPI_4WIRE
+        help
+            4-wire is the project design (SDO -> MISO on GPIO13).
+            3-wire is a fallback when the SDO line is unusable: SDA carries
+            data in both directions and the SDO wire must be removed.
+
+        config NODE_ADXL345_SPI_4WIRE
+            bool "4-wire (SDA=MOSI, SDO=MISO)"
+
+        config NODE_ADXL345_SPI_3WIRE
+            bool "3-wire (SDA bidirectional, SDO not used)"
+    endchoice
+
     config NODE_SPI_CLOCK_HZ
         int "ADXL345 SPI clock (Hz)"
         default 5000000
