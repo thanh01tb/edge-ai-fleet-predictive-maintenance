@@ -28,6 +28,7 @@
 #include "sample_ring.h"
 #include "spectrum.h"
 #include "golden_spectrum.h"
+#include "fan.h"
 static const char *TAG = "node";
 
 /* ---- Pin map (docs, section 5). Never use GPIO 26-37 on N16R8. ---- */
@@ -308,6 +309,17 @@ void app_main(void)
     ESP_ERROR_CHECK(gpio_config(&io));
     ESP_ERROR_CHECK(gpio_install_isr_service(0));
     ESP_ERROR_CHECK(gpio_isr_handler_add(PIN_ADXL_INT1, adxl_int1_isr, NULL));
+
+    ESP_ERROR_CHECK(fan_init(4,5)); 
+    const float duties[] = {0.0f, 30.0f, 50.0f};
+    for (int i=0; i<3 ; i++){
+        fan_set_duty(duties[i]);
+        vTaskDelay(pdMS_TO_TICKS(100));
+        fan_take_pulses();
+        vTaskDelay(pdMS_TO_TICKS(1000));
+        int p = fan_take_pulses();
+        ESP_LOGI(TAG, "B loopback duty= %.0f%% -> %d pulses/s" , duties[i], p);
+    }
 
     if (adxl345_start_stream() != ESP_OK)
     {
