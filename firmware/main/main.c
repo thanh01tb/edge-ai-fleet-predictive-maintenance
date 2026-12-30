@@ -23,11 +23,10 @@
 #include "esp_psram.h"
 #include "esp_timer.h"
 #include "sdkconfig.h"
-#include "esp_dsp.h"
+//#include "esp_dsp.h"
 #include "adxl345.h"
 #include "sample_ring.h"
 #include "spectrum.h"
-#include "esp_timer.h"
 #include "golden_spectrum.h"
 static const char *TAG = "node";
 
@@ -35,16 +34,23 @@ static const char *TAG = "node";
 #define PIN_ADXL_CS 10
 #define PIN_ADXL_MOSI 11 /* ADXL345 "SDA" */
 #define PIN_ADXL_SCLK 12 /* ADXL345 "SCL" */
-#define PIN_ADXL_MISO 14 /* ADXL345 "SDO" */
+#define PIN_ADXL_MISO 13 /* ADXL345 "SDO" */
 #define PIN_ADXL_INT1 9
 
 #define RING_CAPACITY 16384 /* samples, ~10 s at 1600 Hz, 96 KB in PSRAM */
 #define STATS_PERIOD_US (2 * 1000 * 1000)
+#define SPEC_HOP (SPEC_N / 2) /* 75% overlap, 256 samples at 1600 Hz = 160 ms */
+#define SPEC_FMIN 5.0f
 
 _Static_assert(sizeof(sample_t) == sizeof(adxl345_sample_t), "sample layouts must match");
 
 static sample_ring_t s_ring;
 static TaskHandle_t s_sensor_task;
+
+static float s_frame[3][SPEC_N]; /* x , y , z in g */
+static float s_amp[3][SPEC_BINS]; 
+static int s_fill = 0 ;
+static float s_fs_hz = 1558.0f; /* ADXL345_ODR_HZ = 1600 Hz, minus SPI overhead */
 
 /* Counters written by sensor_task, read by stream_task */
 static _Atomic uint32_t s_total_samples;
@@ -97,6 +103,9 @@ static void print_stats(uint32_t samples_now, uint32_t samples_prev, int64_t dt_
                         double mag_sum_g, uint32_t mag_count)
 {
     double rate = (double)(samples_now - samples_prev) * 1e6 / (double)dt_us;
+    if(rate > 1000.0){
+        s_fs_hz = (float)rate;
+    }
     double mean_g = mag_count ? mag_sum_g / mag_count : 0.0;
     ESP_LOGI(TAG, "rate=%.1f Hz |a|=%.3f g ring=%" PRIu32 " ring_overflow=%" PRIu32 " fifo_full=%" PRIu32 " spi_err=%" PRIu32 " irq_timeout=%" PRIu32 " heap_int=%u psram_free=%u",
              rate, mean_g, sample_ring_count(&s_ring),
@@ -104,6 +113,47 @@ static void print_stats(uint32_t samples_now, uint32_t samples_prev, int64_t dt_
              atomic_load(&s_spi_errors), atomic_load(&s_irq_timeouts),
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+}
+
+static int peak_bin(const float *amp, int k_min)
+{
+    int peak = k_min;
+    for (int k = k_min + 1; k < SPEC_BINS; k++)
+    {
+        if (amp[k] > amp[peak])
+        {
+            peak = k;
+        }
+    }
+    return peak;
+}
+
+static void dsp_push(float x, float y, float z){
+    s_frame[0][s_fill] = x;
+    s_frame[1][s_fill] = y;
+    s_frame[2][s_fill] = z;
+    s_fill++;
+    if (s_fill < SPEC_N){
+        return ; 
+    }
+    float df = s_fs_hz / (float)SPEC_N;
+    int k_min = (int)ceilf(SPEC_FMIN / df);
+    for (int axis = 0; axis < 3; axis++)
+    {
+        spectrum_frame(s_frame[axis], s_amp[axis]);
+    }
+
+    int kx = peak_bin(s_amp[0], k_min);
+    int ky = peak_bin(s_amp[1], k_min);
+    int kz = peak_bin(s_amp[2], k_min);
+    ESP_LOGI(TAG, "FFT peak  x=%.1f Hz %.2f mg | y=%.1f Hz %.2f mg | z=%.1f Hz %.2f mg",
+             kx * df, s_amp[0][kx] * 1000, ky * df, s_amp[1][ky] * 1000,
+             kz * df, s_amp[2][kz] * 1000);
+    for (int axis = 0; axis < 3; axis++) {
+        memmove(s_frame[axis], s_frame[axis] + SPEC_HOP, (SPEC_N - SPEC_HOP) * sizeof(float));
+    }
+    s_fill = SPEC_N - SPEC_HOP;
+    
 }
 
 static void stream_task(void *arg)
@@ -132,6 +182,7 @@ static void stream_task(void *arg)
             float x = chunk[i].x * g_per_lsb;
             float y = chunk[i].y * g_per_lsb;
             float z = chunk[i].z * g_per_lsb;
+            dsp_push(x, y, z);
             mag_sum += sqrtf(x * x + y * y + z * z);
             mag_count++;
 #if CONFIG_NODE_STREAM_RAW
